@@ -17,10 +17,18 @@
     html, body, #map { height: 100%; margin: 0; }
     .panel { background: #fff; padding: 8px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
              font: 14px sans-serif; display: flex; flex-direction: column; gap: 6px; width: 210px; }
-    #length { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000;
+    /* The length box and the bottom controls (elevation profile, map buttons) are below the top panels
+       (Favorites, Menu, control panel). Leaflet puts all the control corners at z-index 1000. */
+    .leaflet-bottom { z-index: 999; }
+    #length { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 999;
               pointer-events: none; background: #fff; padding: 4px 14px; border-radius: 4px;
               box-shadow: 0 1px 5px rgba(0, 0, 0, .4); font: bold 22px sans-serif; text-align: center; }
     #meter2 { font: 14px sans-serif; color: #333; }
+    /* The box does not catch clicks, except on its close cross. */
+    #length { padding-right: 30px; }
+    #lengthClose { pointer-events: auto; position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0;
+                   border: none; border-radius: 4px; background: #fff; color: #52514e; font: 14px sans-serif; cursor: pointer; }
+    #lengthClose:hover { background: #eee; }
     #meter2:empty { display: none; }
     .panel .field { display: flex; gap: 6px; align-items: center; }
     #pace { flex: 0 0 4em; }
@@ -61,6 +69,10 @@
     .profile { width: calc(100vw - 78px); height: 150px; background: #fcfcfb; border-radius: 4px; position: relative;
                box-shadow: 0 1px 5px rgba(0, 0, 0, .4); font: 11px system-ui, sans-serif; cursor: crosshair; }
     .profile svg { display: block; }
+    .profile .closeBtn { position: absolute; top: 2px; right: 2px; z-index: 1; width: 22px; height: 22px; padding: 0;
+                         border: none; border-radius: 4px; background: #fff; color: #52514e; font: 14px sans-serif;
+                         cursor: pointer; }
+    .profile .closeBtn:hover { background: #eee; }
     .profile .tip { position: absolute; top: 2px; pointer-events: none; background: #fff; white-space: nowrap;
                     border: 1px solid rgba(11, 11, 11, .1); border-radius: 4px; padding: 1px 6px;
                     font: 12px system-ui, sans-serif; color: #52514e; }
@@ -78,7 +90,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="length"><div id="meter1">0.00 km</div><div id="meter2"></div></div>
+<div id="length"><div id="meter1">0.00 km</div><div id="meter2"></div><button id="lengthClose" title="Hide the length box">✕</button></div>
 <script>
 // Zoom on the home at first load. Without a home, the map shows all of metropolitan France.
 const START_ZOOM = 16;
@@ -225,9 +237,11 @@ panel.onAdd = () => {
         <input type="file" id="gpxFile" accept=".gpx,application/gpx+xml" hidden>
         <label class="field">Routing <select id="profile"><option value="trail">Trail</option><option value="road">Road</option></select></label>
         <label class="field">Pace <input id="pace" value="6:00"> /km</label>
+        <label><input type="checkbox" id="lock"> Lock the route on the map</label>
         <label><input type="checkbox" id="arrows" checked> Show direction arrows</label>
         <label><input type="checkbox" id="kms" checked> Show km markers</label>
         <label><input type="checkbox" id="elevation" checked> Show elevation profile</label>
+        <label><input type="checkbox" id="lengthBox" checked> Show length box</label>
         <form id="search"><input name="q" placeholder="Search a place"><button>Search</button></form>
         <div id="status"></div>
         <div class="help">Left click: straight line. Right click: follow paths. Drag a point to move it. Drag a faded dot to insert a point: left button for straight lines, right button to follow paths. Double-click a point to remove it.</div>`;
@@ -294,7 +308,8 @@ profileBox.onAdd = () => {
     div.id = 'elevProfile';
     div.hidden = true;
     div.style.marginBottom = '22px';  // above the attribution line
-    div.innerHTML = '<svg id="profileSvg"></svg><div class="tip" id="profileTip" hidden></div>';
+    div.innerHTML = '<svg id="profileSvg"></svg><div class="tip" id="profileTip" hidden></div>'
+        + '<button class="closeBtn" id="profileClose" title="Hide the elevation profile">✕</button>';
     L.DomEvent.disableClickPropagation(div);
     L.DomEvent.disableScrollPropagation(div);
     L.DomEvent.on(div, 'click', L.DomEvent.stopPropagation);
@@ -470,23 +485,28 @@ map.on('zoomend', () => { if (!drag && !busy) drawLines(state); });
 // Leaflet stops a click at a marker only if the marker listens to it. Without this listener,
 // a click on a point goes to the map and adds a new point.
 const ignore = () => {};
+// When the "Lock the route on the map" check box is set, a click, a drag, or a double-click on the map
+// does not change the route (SPEC.md section 5.7). The buttons of the control panel still work.
+const locked = () => $('lock').checked;
 
 // s is the route to show. It is not always the state: at the end of a drag, it is the new route.
 function render(s = state) {
     drawLines(s);
     markerLayer.clearLayers();
+    const editable = !busy && !locked();
     s.points.forEach((p, i) => {
-        const m = L.marker(p, { draggable: !busy, icon: i === 0 ? startIcon : pointIcon }).addTo(markerLayer);
+        const m = L.marker(p, { draggable: editable, icon: i === 0 ? startIcon : pointIcon }).addTo(markerLayer);
         m.on('dragstart', () => startDrag(state));
         m.on('drag', () => onDrag(i, m.getLatLng()));
         m.on('dragend', () => onDragEnd(i, m));
-        m.on('dblclick', () => removePoint(i));
+        m.on('dblclick', () => { if (!locked()) removePoint(i); });
         m.on('click contextmenu', ignore);
     });
     // A handle at the middle of each segment. A drag of the handle inserts a point.
-    allSegs(s).forEach((g, idx) => {
+    // A locked route has no handles: nothing to insert.
+    if (!locked()) allSegs(s).forEach((g, idx) => {
         const k = idx < s.segs.length ? idx : 'closing', { p, mid } = midpoint(g.coords);
-        const h = L.marker(p, { draggable: !busy, icon: handleIcon, zIndexOffset: -1000 }).addTo(markerLayer);
+        const h = L.marker(p, { draggable: editable, icon: handleIcon, zIndexOffset: -1000 }).addTo(markerLayer);
         let i;
         // Left drag (Leaflet): straight segments. Right drag (rightDrag): routed segments.
         const insert = type => {
@@ -622,7 +642,7 @@ async function run(action) {
 }
 
 function addPoint(latlng, type) {
-    if (busy || state.closing) return;
+    if (busy || state.closing || locked()) return;
     let p = [latlng.lat, latlng.lng];
     const last = state.points.at(-1);
     if (!last) {
@@ -1384,8 +1404,8 @@ function renderProfile(s) {
     for (let at = 0; at <= total; at += step) {
         svg += `<text x="${x(at)}" y="${H - 4}" text-anchor="middle" fill="#898781">${at / 1000}${at ? '' : ' km'}</text>`;
     }
-    // Legend of the slope colors, at the top right: a gradient bar from 0 % to SLOPE_LEGEND_MAX %
-    const lx = W - PAD.right - 150;
+    // Legend of the slope colors, at the top right, left of the close cross: a gradient bar from 0 % to SLOPE_LEGEND_MAX %
+    const lx = W - PAD.right - 176;
     svg += `<text x="${lx - 4}" y="13" text-anchor="end" fill="#898781">Slope 0 %</text>`
          + `<rect x="${lx}" y="5" width="110" height="8" fill="url(#pfLegend)"/>`
          + `<text x="${lx + 114}" y="13" fill="#898781">${SLOPE_LEGEND_MAX} %+</text>`;
@@ -1470,9 +1490,23 @@ function keepChoice(id, onChange) {
 }
 keepChoice('arrows', () => render());
 keepChoice('kms', () => render());
+keepChoice('lock', () => render());
 keepChoice('pace', () => drawMeter(state));
 keepChoice('profile', ignore);
 keepChoice('elevation', () => drawProfile(state));
+keepChoice('lengthBox', showLengthBox);
+function showLengthBox() { $('length').hidden = !$('lengthBox').checked; }
+showLengthBox();
+// The cross on the length box clears the "Show length box" check box. The check box shows the box again.
+$('lengthClose').onclick = () => {
+    $('lengthBox').checked = false;
+    $('lengthBox').dispatchEvent(new Event('change'));
+};
+// The cross on the profile clears the "Show elevation profile" check box. The check box shows the profile again.
+$('profileClose').onclick = () => {
+    $('elevation').checked = false;
+    $('elevation').dispatchEvent(new Event('change'));
+};
 
 loadSaved();
 loadFavorites();

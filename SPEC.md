@@ -167,6 +167,15 @@ The page shows the total length of the route in km.
 - A routed segment saved before this feature uses the Trail profile.
 - The page keeps the selected profile in `localStorage`.
 
+### 5.7 Locking the route
+
+- The control panel has a "Lock the route on the map" check box. It is off by default. The page keeps its state in `localStorage`.
+- Use it on a phone: a touch on the map then does not add a point by mistake.
+- When the check box is set, a click on the map does not add a point. The user cannot drag a point, and a double-click does not remove a point.
+- When the check box is set, the map shows no handles (section 6.1).
+- The buttons of the control panel still work: Undo, Reset, Close loop, Out and back, Import GPX. Set home also works.
+- The favorites still load, save, and delete.
+
 ## 6. Moving a point
 
 - The user can drag any point to a new location.
@@ -210,7 +219,9 @@ The page shows the total length of the route in km.
 ## 7. Total length
 
 - The total length shows at the top middle of the screen, outside the control panel.
-- The total length does not catch clicks. A click on it adds a point, as on the rest of the map.
+- The total length does not catch clicks. A click on it adds a point, as on the rest of the map. The close cross is the exception.
+- A cross (✕) at the top right of the box hides the box. It clears the "Show length box" check box.
+- The control panel has a "Show length box" check box. It is on by default. The page keeps its state in `localStorage`. To show the box again, the user sets the check box.
 - The page always shows the total length of the route in km, with 2 decimals. Example: `12.34 km`.
 - The page calculates the length from the segment geometry with the haversine formula.
 - The page uses the same calculation for routed and straight segments.
@@ -270,6 +281,8 @@ The page shows the total length of the route in km.
 - The profile is a strip at the bottom of the map, 150 pixels high. It goes from the left edge to 10 pixels before the map buttons at the bottom right (layer button and zoom control).
 - The strip shows only when the check box is on and the route has at least one coordinate with elevation.
 - The page draws the chart in SVG, without a chart library.
+- A cross (✕) at the top right of the strip hides the profile. It clears the "Show elevation profile" check box. To show the profile again, the user sets the check box.
+- The strip and the length box are below the Favorites panel, the Menu button, and the control panel. When they overlap, the panels stay visible.
 
 Chart:
 
@@ -329,7 +342,7 @@ The page shows a control panel at the top right of the map. The panel contains t
 | Set home and Remove home buttons | Set or remove the home (see section 4.1). |
 | Routing selection | Selects the routing profile (see section 5.6). |
 | Pace field | Sets the pace for the time estimate (see section 7.3). |
-| Check boxes | Show direction arrows, Show km markers, Show elevation profile. |
+| Check boxes | Lock the route on the map, Show direction arrows, Show km markers, Show elevation profile, Show length box. |
 | Search box | Moves the map to a place name. |
 | Status line | Shows "routing...", the messages, and the errors. |
 | Help text | Explains the mouse actions: left click, right click, drag, double-click. |
@@ -565,3 +578,6 @@ These items are not part of this version:
 25. Click Set home, then left click on the map. The home icon shows there, and no point is added. Reload the page with no route. The map centers on the home at zoom 16. Click Remove home. The icon disappears.
 26. Open the page on `localhost`. Click the locate button and allow the access. The map centers on a blue dot with an accuracy circle. Click the button again. The dot disappears.
 27. Make the browser window 375 pixels wide. The control panel is hidden and the ☰ Menu button shows. Click it. The panel shows. Click it again. The panel is hidden.
+28. Make the browser window 375 pixels wide and load a route with elevation. Open Favorites and the Menu. The panels show above the length box and the elevation profile. Click the cross on the profile. The profile disappears and the "Show elevation profile" check box is clear. Set the check box. The profile shows again.
+29. Click the cross on the length box. The box disappears and the "Show length box" check box is clear. Reload the page. The box stays hidden. Set the check box. The box shows again.
+30. Trace a route with 2 points. Set "Lock the route on the map". Click on the map: no point is added. Drag a point: it does not move. The handles are hidden. Reload: the check box is still set. Clear it. A click on the map adds a point.
