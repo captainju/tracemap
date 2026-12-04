@@ -37,6 +37,21 @@
     .handle { background: #fff; border: 2px solid #1565c0; border-radius: 50%; box-sizing: border-box; opacity: .6; }
     .home { font-size: 24px; line-height: 28px; text-align: center; }
     .arrow svg { display: block; }
+    /* GPS position (SPEC.md section 4.2): a blue dot with a white border, and a circle for the accuracy. */
+    .gps { background: #4285f4; border: 3px solid #fff; border-radius: 50%; box-sizing: border-box;
+           box-shadow: 0 0 4px rgba(0, 0, 0, .5); }
+    .locate a { font-size: 22px; cursor: pointer; }
+    #menuOpen { display: none; }
+    /* Phone width (SPEC.md section 4.3): the Menu button shows or hides the control panel, so that the map stays visible. */
+    @media (max-width: 600px) {
+        #menuOpen { display: block; background: #fff; border: none; border-radius: 4px; padding: 6px 10px;
+                    box-shadow: 0 1px 5px rgba(0, 0, 0, .4); font: bold 14px sans-serif; cursor: pointer; }
+        body:not(.menu) .panel:not(.favs) { display: none; }
+        #length { top: 50px; font-size: 16px; white-space: nowrap; }
+        #meter2 { font-size: 12px; }
+        .favs { width: calc(100vw - 20px); }
+    }
+    .locate.active a { color: #4285f4; }
     [hidden] { display: none !important; }
     .panel .row { display: flex; gap: 4px; }
     .panel .row > * { flex: 1; }
@@ -136,6 +151,58 @@ const BASEMAP_KEY = 'tracemap.basemap';
 (BASEMAPS[localStorage.getItem(BASEMAP_KEY)] ?? BASEMAPS['OSM France']).addTo(map);
 L.control.layers(BASEMAPS, null, { position: 'bottomright' }).addTo(map);
 map.on('baselayerchange', e => localStorage.setItem(BASEMAP_KEY, e.name));
+
+// GPS position (SPEC.md section 4.2). The browser gives the position only on HTTPS or on localhost.
+// The marker and the circle do not catch clicks: a click on them adds a point, as on the rest of the map.
+const gpsMarker = L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: 1000,
+                                    icon: L.divIcon({ className: 'gps', iconSize: [18, 18] }) });
+const gpsCircle = L.circle([0, 0], { radius: 0, interactive: false, color: '#4285f4', weight: 1,
+                                    fillColor: '#4285f4', fillOpacity: .15 });
+let gpsWatch = null;     // id from watchPosition, or null when the GPS is off
+let gpsCentered = false; // true after the map centered on the first position
+const locateButton = L.control({ position: 'bottomright' });
+locateButton.onAdd = () => {
+    const div = L.DomUtil.create('div', 'leaflet-bar leaflet-control locate');
+    div.innerHTML = '<a href="#" role="button" title="Show my position" aria-label="Show my position">⌖</a>';
+    L.DomEvent.disableClickPropagation(div);
+    L.DomEvent.on(div.firstChild, 'click', e => { L.DomEvent.preventDefault(e); toggleGps(); });
+    return div;
+};
+locateButton.addTo(map);
+
+function stopGps() {
+    if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+    gpsWatch = null;
+    gpsMarker.remove();
+    gpsCircle.remove();
+    document.querySelector('.locate').classList.remove('active');
+}
+
+function toggleGps() {
+    if (gpsWatch !== null) { stopGps(); return; }
+    if (!window.isSecureContext || !navigator.geolocation) {
+        showStatus('The GPS position needs an HTTPS or localhost page', true);
+        return;
+    }
+    gpsCentered = false;
+    document.querySelector('.locate').classList.add('active');
+    showStatus('Searching for the GPS position…');
+    gpsWatch = navigator.geolocation.watchPosition(pos => {
+        const p = [pos.coords.latitude, pos.coords.longitude];
+        gpsMarker.setLatLng(p).addTo(map);
+        gpsCircle.setLatLng(p).setRadius(pos.coords.accuracy).addTo(map);
+        // Center only on the first position, so that the user can move the map while the GPS is on.
+        if (!gpsCentered) {
+            gpsCentered = true;
+            showStatus('');
+            map.setView(p, Math.max(map.getZoom(), START_ZOOM));
+        }
+    }, err => {
+        stopGps();
+        showStatus(err.code === err.PERMISSION_DENIED ? 'Access to the GPS position is blocked'
+                                                      : 'The GPS position is not available', true);
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
 const homeMarker = L.marker([0, 0], { interactive: false, keyboard: false,
                                      icon: L.divIcon({ className: 'home', html: '🏠', iconSize: [28, 28] }) });
 if (home) homeMarker.setLatLng(home).addTo(map);
@@ -171,6 +238,17 @@ panel.onAdd = () => {
     L.DomEvent.on(div, 'click', L.DomEvent.stopPropagation);
     return div;
 };
+// The Menu button is in the top right corner, above the control panel. It shows only at phone width.
+const menuButton = L.control({ position: 'topright' });
+menuButton.onAdd = () => {
+    const button = L.DomUtil.create('button');
+    button.id = 'menuOpen';
+    button.textContent = '☰ Menu';
+    L.DomEvent.disableClickPropagation(button);
+    L.DomEvent.on(button, 'click', e => { L.DomEvent.stopPropagation(e); document.body.classList.toggle('menu'); });
+    return button;
+};
+menuButton.addTo(map);
 panel.addTo(map);
 
 const favButton = L.control({ position: 'topleft' });
@@ -427,7 +505,9 @@ function render(s = state) {
     });
     const n = state.points.length;
     $('undo').disabled = busy || !undoStack.length;
-    $('close').disabled = busy || n < 2 || !!state.closing;
+    // When the loop is closed, the same button opens it again (SPEC.md section 5.5).
+    $('close').disabled = busy || n < 2;
+    $('close').textContent = state.closing ? 'Open loop' : 'Close loop';
     $('reset').disabled = busy || !n;
     $('gpx').disabled = n < 2;
     $('homeRemove').disabled = !home;
@@ -762,7 +842,14 @@ $('outBack').onclick = () => {
     commit();
 };
 
-$('close').onclick = () => run(async () => {
+$('close').onclick = () => {
+    if (busy) return;
+    if (!state.closing) return closeLoop();
+    record();
+    state.closing = null;
+    commit();
+};
+const closeLoop = () => run(async () => {
     const seg = await makeSeg('routed', state.points.at(-1), state.points[0]);
     record();
     state.closing = seg;

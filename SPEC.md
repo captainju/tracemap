@@ -30,6 +30,7 @@ The page shows the total length of the route in km.
 - The user opens `index.html` directly in the browser (a `file://` URL). A static web server also works, for example `python3 -m http.server`.
 - The `localStorage` data (route, favorites, choices) belongs to one page address. The `file://` page and a page on a web server do not share it. Use the favorites Export and Import to move the favorites.
 - The page works in current versions of Firefox and Chrome on a desktop computer.
+- The page shows the map in a phone browser, with the GPS position (see section 4.2). Tracing on a touch screen is out of scope (see section 11).
 
 ## 4. Map
 
@@ -65,6 +66,27 @@ The page shows the total length of the route in km.
 - The user cannot drag the home icon.
 - The home icon does not catch clicks. A click on it adds a point at that location, as on the rest of the map.
 - Undo and reset do not remove the home icon.
+
+### 4.2 GPS position
+
+- A locate button (⌖) is above the layer button, at the bottom right of the map.
+- A click on the locate button starts the GPS. The button becomes blue, and the status shows "Searching for the GPS position…".
+- At the first position, the map centers on it, with a zoom of 16 or more.
+- The map shows the position as a blue dot with a white border. A light blue circle shows the accuracy.
+- The page follows the position: the dot moves when the user moves. The map does not move again, so the user can pan it.
+- A second click on the locate button stops the GPS and removes the dot and the circle.
+- The browser gives the position only on an HTTPS page or on `localhost`. On a `file://` page or an `http://` page on another address, the status shows an error.
+- If the user blocks the access, or if no position comes in 30 seconds, the page stops the GPS and the status shows an error.
+- The page does not keep the GPS state or the position. After a reload, the GPS is off.
+- The dot and the circle are not points. They are not part of the route, the length, or the GPX file.
+- The dot and the circle do not catch clicks. A click on them adds a point at that location, as on the rest of the map.
+
+### 4.3 Phone width
+
+- When the page is 600 pixels wide or less, the control panel is hidden. A **☰ Menu** button shows in the top right corner.
+- A click on **☰ Menu** shows the control panel. A second click hides it.
+- At this width, the length box is smaller and moves below the Favorites and Menu buttons.
+- Above 600 pixels, the Menu button does not show, and the control panel always shows.
 
 ## 5. Tracing the route
 
@@ -125,8 +147,11 @@ The page shows the total length of the route in km.
 - The closing segment is always a routed segment. It uses the same request as in section 5.3.
 - If the request fails, the route stays open. The page shows an error message for 5 seconds.
 - When the loop is closed, the page ignores clicks on the map. No point can be added.
-- To add more points, the user clicks Undo to open the loop again.
-- The Close loop button is disabled when the route has fewer than 2 points or the loop is closed.
+- When the loop is closed, the Close loop button text changes to **Open loop**.
+- A click on **Open loop** removes the closing segment. The route is open again, and the button text changes back to **Close loop**.
+- To add more points, the user clicks **Open loop**. Undo also opens the loop, if closing the loop was the last action.
+- Undo after **Open loop** closes the loop again.
+- The Close loop button is disabled when the route has fewer than 2 points.
 
 ### 5.6 Routing profile
 
@@ -297,7 +322,7 @@ The page shows a control panel at the top right of the map. The panel contains t
 |---|---|
 | Undo button | Cancels the last action. |
 | Reset button | Removes the full route. |
-| Close loop button | Adds a closing segment (see section 5.5). |
+| Close loop button | Adds a closing segment. When the loop is closed, the button is **Open loop** and removes the closing segment (see section 5.5). |
 | Out and back button | Adds the same route back to the start (see section 8.5). |
 | Import GPX button | Replaces the route with the track of a GPX file (see section 8.6). |
 | Export GPX button | Downloads the route as a GPX file. |
@@ -328,10 +353,11 @@ The eight buttons are in a grid of two columns, in this order:
 
 ### 8.1 Undo
 
-- Undo cancels the last action. An action is "add a point", "move a point", "insert a point", "remove a point", "close the loop", or "out and back".
+- Undo cancels the last action. An action is "add a point", "move a point", "insert a point", "remove a point", "close the loop", "open the loop", or "out and back".
 - For "add a point", undo removes the last point and its segment.
 - For "move a point", undo puts the point back to its old location and restores the old segments.
 - For "close the loop", undo removes the closing segment. The route is open again.
+- For "open the loop", undo adds the closing segment back. The loop is closed again.
 - For "insert a point" and "remove a point", undo restores the route as it was before the action.
 - Undo does not send a new routing request. It restores the stored geometry.
 - The undo history keeps all actions since the last page load, reset, favorite load, or GPX import. Each of these clears the history.
@@ -502,7 +528,7 @@ The item of the favorite of the current route has a highlight.
 
 These items are not part of this version:
 
-- Touch devices. A touch screen has no right click.
+- Tracing on touch devices. A touch screen has no right click.
 - Dark mode for the elevation profile. The page has no dark mode.
 - Elevation for straight segments from an elevation service.
 - More than one route at a time.
@@ -520,7 +546,7 @@ These items are not part of this version:
 6. Click Undo. The marker goes back. Click Undo again. The last point disappears.
 7. Reload the page. The route and the length are the same as before the reload.
 8. Click Export GPX. A `.gpx` file downloads. Another tool, for example gpx.studio, opens it.
-9. Click Close loop. A solid line follows the paths from the last marker to the first marker. The length increases. A click on the map adds no point. Click Undo. The loop opens again.
+9. Click Close loop. A solid line follows the paths from the last marker to the first marker. The length increases. A click on the map adds no point. The button shows Open loop. Click Undo. The loop opens again. Click Close loop, then Open loop. The closing segment disappears, the button shows Close loop, and a click on the map adds a point. Click Undo two times. The loop is closed again and the new point is gone.
 10. Drag the handle of a routed segment with the right button. A new point appears where you drop it, with two routed segments. Click Undo. The point disappears. Drag the same handle with the left button. The two new segments are straight lines.
 11. Double-click a middle point. A new segment joins its two neighbours. Click Undo. The point comes back.
 12. Search "Lyon". The map moves to Lyon. No point is added.
@@ -537,3 +563,5 @@ These items are not part of this version:
 23. Import a GPX file of a 10 km run while the route on the screen is unsaved. The button asks "Replace the unsaved route?". Click again and select the file. The track shows with 11 points (the start, one each full km, and the end), and the length and D+ of the file. Click Save as new: the name field shows the track name.
 24. Trace a route with a climb. The elevation profile shows, with the area colored by slope (gradual colors) and its legend. Move the pointer on the chart: the tooltip and a dot on the map follow. Move the pointer along the route on the map: the chart hairline follows. Click on the chart: the map centers on that location.
 25. Click Set home, then left click on the map. The home icon shows there, and no point is added. Reload the page with no route. The map centers on the home at zoom 16. Click Remove home. The icon disappears.
+26. Open the page on `localhost`. Click the locate button and allow the access. The map centers on a blue dot with an accuracy circle. Click the button again. The dot disappears.
+27. Make the browser window 375 pixels wide. The control panel is hidden and the ☰ Menu button shows. Click it. The panel shows. Click it again. The panel is hidden.
