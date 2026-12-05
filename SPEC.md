@@ -74,9 +74,14 @@ The page shows the total length of the route in km.
 - At the first position, the map centers on it, with a zoom of 16 or more.
 - The map shows the position as a blue dot with a white border. A light blue circle shows the accuracy.
 - The page follows the position: the dot moves when the user moves. The map does not move again, so the user can pan it.
+- A blue cone on the dot shows the direction that the user faces. The page uses the compass of the phone. It shows the direction even when the user stands still.
+- Without compass readings for 2 seconds, the page uses the heading from the GPS. The GPS gives it only while the user moves faster than 0.5 m/s. When the user stops, the cone keeps the last direction.
+- When the page has no direction, the map shows the dot without the cone.
 - A second click on the locate button stops the GPS and removes the dot and the circle.
 - The browser gives the position only on an HTTPS page or on `localhost`. On a `file://` page or an `http://` page on another address, the status shows an error.
-- If the user blocks the access, or if no position comes in 30 seconds, the page stops the GPS and the status shows an error.
+- The page asks the browser for a new position each time. It does not accept a cached position.
+- If the user blocks the access, or if the first position does not come in 30 seconds, the page stops the GPS and the status shows an error.
+- After the first position, a gap between two positions does not stop the GPS. A short loss of the GPS signal does not stop it either.
 - The page does not keep the GPS state or the position. After a reload, the GPS is off.
 - The dot and the circle are not points. They are not part of the route, the length, or the GPX file.
 - The dot and the circle do not catch clicks. A click on them adds a point at that location, as on the rest of the map.

@@ -46,8 +46,10 @@
     .home { font-size: 24px; line-height: 28px; text-align: center; }
     .arrow svg { display: block; }
     /* GPS position (SPEC.md section 4.2): a blue dot with a white border, and a circle for the accuracy. */
-    .gps { background: #4285f4; border: 3px solid #fff; border-radius: 50%; box-sizing: border-box;
-           box-shadow: 0 0 4px rgba(0, 0, 0, .5); }
+    .gps .dot { position: absolute; left: 21px; top: 21px; width: 18px; height: 18px; background: #4285f4;
+                border: 3px solid #fff; border-radius: 50%; box-sizing: border-box; box-shadow: 0 0 4px rgba(0, 0, 0, .5); }
+    /* The heading cone points up (north) and turns around the center of the icon. */
+    .gps svg { position: absolute; left: 0; top: 0; transform-origin: 30px 30px; }
     .locate a { font-size: 22px; cursor: pointer; }
     #menuOpen { display: none; }
     /* Phone width (SPEC.md section 4.3): the Menu button shows or hides the control panel, so that the map stays visible. */
@@ -167,11 +169,38 @@ map.on('baselayerchange', e => localStorage.setItem(BASEMAP_KEY, e.name));
 // GPS position (SPEC.md section 4.2). The browser gives the position only on HTTPS or on localhost.
 // The marker and the circle do not catch clicks: a click on them adds a point, as on the rest of the map.
 const gpsMarker = L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: 1000,
-                                    icon: L.divIcon({ className: 'gps', iconSize: [18, 18] }) });
+                                    icon: L.divIcon({ className: 'gps', iconSize: [60, 60], html:
+    '<svg width="60" height="60" hidden><defs><radialGradient id="gpsFade" cx="30" cy="30" r="30" gradientUnits="userSpaceOnUse">'
+    + '<stop offset=".2" stop-color="#4285f4" stop-opacity=".7"/><stop offset="1" stop-color="#4285f4" stop-opacity="0"/>'
+    + '</radialGradient></defs><path d="M30 30 L14 2 A32 32 0 0 1 46 2 Z" fill="url(#gpsFade)"/></svg><div class="dot"></div>' }) });
 const gpsCircle = L.circle([0, 0], { radius: 0, interactive: false, color: '#4285f4', weight: 1,
                                     fillColor: '#4285f4', fillOpacity: .15 });
 let gpsWatch = null;     // id from watchPosition, or null when the GPS is off
 let gpsCentered = false; // true after the map centered on the first position
+// Heading in degrees clockwise from north, or null when unknown. The compass gives it even when the user
+// stands still. Without a compass, the GPS gives it only while the user moves.
+let gpsHeading = null, compassAt = 0;
+const COMPASS_STALE_MS = 2000;  // after this delay without a compass reading, the page uses the GPS heading
+function showHeading(deg) {
+    gpsHeading = deg;
+    const svg = gpsMarker.getElement()?.querySelector('svg');
+    if (!svg) return;
+    svg.toggleAttribute('hidden', deg === null);  // an SVG element has no "hidden" property
+    if (deg !== null) svg.style.transform = `rotate(${deg}deg)`;
+}
+// Chrome sends the compass heading in "deviceorientationabsolute". Firefox sends it in "deviceorientation" with
+// absolute = true. Safari gives webkitCompassHeading. alpha turns counterclockwise, and is relative to the screen.
+const ORIENTATION_EVENT = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
+function onOrientation(e) {
+    let deg;
+    if (typeof e.webkitCompassHeading === 'number') deg = e.webkitCompassHeading;
+    else if (e.absolute && typeof e.alpha === 'number') deg = 360 - e.alpha + (screen.orientation?.angle ?? 0);
+    else return;
+    compassAt = Date.now();
+    showHeading(((deg % 360) + 360) % 360);
+}
+let gpsFirstTimer = null; // stops the GPS if the first position does not come in GPS_FIRST_FIX_MS
+const GPS_FIRST_FIX_MS = 30000;
 const locateButton = L.control({ position: 'bottomright' });
 locateButton.onAdd = () => {
     const div = L.DomUtil.create('div', 'leaflet-bar leaflet-control locate');
@@ -183,6 +212,9 @@ locateButton.onAdd = () => {
 locateButton.addTo(map);
 
 function stopGps() {
+    clearTimeout(gpsFirstTimer);
+    removeEventListener(ORIENTATION_EVENT, onOrientation);
+    gpsHeading = null;
     if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
     gpsWatch = null;
     gpsMarker.remove();
@@ -197,23 +229,43 @@ function toggleGps() {
         return;
     }
     gpsCentered = false;
+    compassAt = 0;
     document.querySelector('.locate').classList.add('active');
+    // Safari asks the user for access to the compass. It accepts the request only during a click.
+    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+        DeviceOrientationEvent.requestPermission().catch(ignore);
+    }
+    addEventListener(ORIENTATION_EVENT, onOrientation);
     showStatus('Searching for the GPS position…');
+    // The time limit applies only to the first position. The watch has no timeout: with a timeout,
+    // a gap between two positions stops the GPS.
+    gpsFirstTimer = setTimeout(() => {
+        stopGps();
+        showStatus('The GPS position is not available', true);
+    }, GPS_FIRST_FIX_MS);
     gpsWatch = navigator.geolocation.watchPosition(pos => {
         const p = [pos.coords.latitude, pos.coords.longitude];
         gpsMarker.setLatLng(p).addTo(map);
         gpsCircle.setLatLng(p).setRadius(pos.coords.accuracy).addTo(map);
+        // Without recent compass readings, use the GPS heading. The GPS gives it only while the user moves.
+        // When the user stops, the cone keeps the last direction.
+        const { heading, speed } = pos.coords;
+        if (Date.now() - compassAt > COMPASS_STALE_MS && Number.isFinite(heading) && speed > 0.5) showHeading(heading);
+        else showHeading(gpsHeading);  // the marker element is new after the first addTo
         // Center only on the first position, so that the user can move the map while the GPS is on.
         if (!gpsCentered) {
             gpsCentered = true;
+            clearTimeout(gpsFirstTimer);
             showStatus('');
             map.setView(p, Math.max(map.getZoom(), START_ZOOM));
         }
     }, err => {
+        // After the first position, a short loss of the GPS signal does not stop the watch.
+        if (err.code !== err.PERMISSION_DENIED && gpsCentered) return;
         stopGps();
         showStatus(err.code === err.PERMISSION_DENIED ? 'Access to the GPS position is blocked'
                                                       : 'The GPS position is not available', true);
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+    }, { enableHighAccuracy: true, maximumAge: 0 });  // maximumAge 0: no cached position, always a new one
 }
 const homeMarker = L.marker([0, 0], { interactive: false, keyboard: false,
                                      icon: L.divIcon({ className: 'home', html: '🏠', iconSize: [28, 28] }) });
