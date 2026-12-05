@@ -51,6 +51,9 @@
     /* The heading cone points up (north) and turns around the center of the icon. */
     .gps svg { position: absolute; left: 0; top: 0; transform-origin: 30px 30px; }
     .locate a { font-size: 22px; cursor: pointer; }
+    #gpsDebug { position: absolute; left: 50%; top: 110px; transform: translateX(-50%); z-index: 999; pointer-events: none;
+                background: rgba(0, 0, 0, .7); color: #fff; font: 12px monospace; padding: 4px 8px; border-radius: 4px;
+                white-space: pre; }
     #menuOpen { display: none; }
     /* Phone width (SPEC.md section 4.3): the Menu button shows or hides the control panel, so that the map stays visible. */
     @media (max-width: 600px) {
@@ -181,6 +184,25 @@ let gpsCentered = false; // true after the map centered on the first position
 // stands still. Without a compass, the GPS gives it only while the user moves.
 let gpsHeading = null, compassAt = 0;
 const COMPASS_STALE_MS = 2000;  // after this delay without a compass reading, the page uses the GPS heading
+// GPS readout for measurements, shown only when the address has "?gpsdebug". For each position:
+// the time since the previous position, the age of the position (now minus its timestamp), the accuracy,
+// the speed, and the number of compass readings per second.
+const GPS_DEBUG = new URLSearchParams(location.search).has('gpsdebug');
+let debugBox = null, debugLastAt = 0, debugGaps = [], compassCount = 0, compassRate = 0;
+if (GPS_DEBUG) {
+    debugBox = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'gpsDebug' }));
+    debugBox.textContent = 'GPS debug: press ⌖';
+    setInterval(() => { compassRate = compassCount; compassCount = 0; }, 1000);
+}
+function debugPosition(pos) {
+    const now = Date.now(), gap = debugLastAt ? now - debugLastAt : 0;
+    debugLastAt = now;
+    if (gap) debugGaps = [...debugGaps.slice(-9), gap];
+    const avg = debugGaps.length ? Math.round(debugGaps.reduce((a, b) => a + b) / debugGaps.length) : 0;
+    const c = pos.coords, f = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : '–';
+    debugBox.textContent = `gap ${gap} ms (avg 10: ${avg} ms)\nage ${now - pos.timestamp} ms · acc ${f(c.accuracy, 0)} m\n`
+        + `speed ${f(c.speed)} m/s · heading ${f(c.heading, 0)}°\ncompass ${compassRate}/s`;
+}
 function showHeading(deg) {
     gpsHeading = deg;
     const svg = gpsMarker.getElement()?.querySelector('svg');
@@ -197,6 +219,7 @@ function onOrientation(e) {
     else if (e.absolute && typeof e.alpha === 'number') deg = 360 - e.alpha + (screen.orientation?.angle ?? 0);
     else return;
     compassAt = Date.now();
+    compassCount++;
     showHeading(((deg % 360) + 360) % 360);
 }
 let gpsFirstTimer = null; // stops the GPS if the first position does not come in GPS_FIRST_FIX_MS
@@ -245,6 +268,7 @@ function toggleGps() {
     }, GPS_FIRST_FIX_MS);
     gpsWatch = navigator.geolocation.watchPosition(pos => {
         const p = [pos.coords.latitude, pos.coords.longitude];
+        if (GPS_DEBUG) debugPosition(pos);
         gpsMarker.setLatLng(p).addTo(map);
         gpsCircle.setLatLng(p).setRadius(pos.coords.accuracy).addTo(map);
         // Without recent compass readings, use the GPS heading. The GPS gives it only while the user moves.
