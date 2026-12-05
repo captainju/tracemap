@@ -23,11 +23,15 @@ The page shows the total length of the route in km.
 
 ## 3. Technical constraints
 
-- The page is one file: `index.html`. It contains the HTML, CSS, and JavaScript.
+- The page is `index.html`. It contains the HTML, CSS, and JavaScript.
+- Three more files let Chrome on Android install the page as an app: `manifest.webmanifest`, `icon-192.png`, and `icon-512.png`. Keep them in the same folder as `index.html`.
+- The manifest sets the name "TraceMap", the start page `./`, and the `standalone` display: the installed app has no address bar.
+- The icons show the favicon drawing on a full blue square. The drawing is smaller than in the favicon, so that Android can cut the icon to a circle without cutting the drawing.
+- The page has no service worker. The installed app needs the network for the map tiles and the routing.
 - The page uses Leaflet, loaded from a CDN. Do not add other libraries.
 - The page has no build step and no back end.
-- The page has a favicon: a white route line with a green start dot, on the blue route color. It is an inline SVG (`data:` URL), so the page stays one file.
-- The user opens `index.html` directly in the browser (a `file://` URL). A static web server also works, for example `python3 -m http.server`.
+- The page has a favicon: a white route line with a green start dot, on the blue route color. It is an inline SVG (`data:` URL), so the page needs no favicon file.
+- The user opens `index.html` directly in the browser (a `file://` URL). Without the other files, the page still works, but Chrome cannot install it. A static web server also works, for example `python3 -m http.server`.
 - The `localStorage` data (route, favorites, choices) belongs to one page address. The `file://` page and a page on a web server do not share it. Use the favorites Export and Import to move the favorites.
 - The page works in current versions of Firefox and Chrome on a desktop computer.
 - The page shows the map in a phone browser, with the GPS position (see section 4.2). Tracing on a touch screen is out of scope (see section 11).
