@@ -83,6 +83,8 @@ The page shows the total length of the route in km.
 - If the user blocks the access, or if the first position does not come in 30 seconds, the page stops the GPS and the status shows an error.
 - After the first position, a gap between two positions does not stop the GPS. A short loss of the GPS signal does not stop it either.
 - The page does not keep the GPS state or the position. After a reload, the GPS is off.
+- When the address has `?gpsdebug`, a dark box at the top shows GPS measurements. For each position, it shows the time since the previous position (and the average of the last 10), the age of the position, the accuracy, the speed, and the GPS heading. It also shows the number of compass readings per second. Without `?gpsdebug`, the box does not show.
+- Firefox for Android sends a new position only every 7 to 9 seconds. Chrome for Android sends one every second. Use Chrome to follow the position while running.
 - The dot and the circle are not points. They are not part of the route, the length, or the GPX file.
 - The dot and the circle do not catch clicks. A click on them adds a point at that location, as on the rest of the map.
 
