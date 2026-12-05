@@ -188,20 +188,28 @@ const COMPASS_STALE_MS = 2000;  // after this delay without a compass reading, t
 // the time since the previous position, the age of the position (now minus its timestamp), the accuracy,
 // the speed, and the number of compass readings per second.
 const GPS_DEBUG = new URLSearchParams(location.search).has('gpsdebug');
+// Test of a second source, enabled by "?gpspoll": besides the watch, the page asks for the position every
+// GPS_POLL_MS. Firefox for Android sends watch positions only every 7 to 9 seconds.
+const GPS_POLL = new URLSearchParams(location.search).has('gpspoll');
+const GPS_POLL_MS = 1000;
+let gpsPollTimer = null, gpsPollBusy = false, gpsLastKey = '';
+// Number of new positions from each source, and of positions equal to the previous one (ignored).
+let debugCounts = { watch: 0, poll: 0, same: 0 };
 let debugBox = null, debugLastAt = 0, debugGaps = [], compassCount = 0, compassRate = 0;
 if (GPS_DEBUG) {
     debugBox = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'gpsDebug' }));
     debugBox.textContent = 'GPS debug: press ⌖';
     setInterval(() => { compassRate = compassCount; compassCount = 0; }, 1000);
 }
-function debugPosition(pos) {
+function debugPosition(pos, source) {
     const now = Date.now(), gap = debugLastAt ? now - debugLastAt : 0;
     debugLastAt = now;
     if (gap) debugGaps = [...debugGaps.slice(-9), gap];
     const avg = debugGaps.length ? Math.round(debugGaps.reduce((a, b) => a + b) / debugGaps.length) : 0;
     const c = pos.coords, f = (v, d = 1) => Number.isFinite(v) ? v.toFixed(d) : '–';
     debugBox.textContent = `gap ${gap} ms (avg 10: ${avg} ms)\nage ${now - pos.timestamp} ms · acc ${f(c.accuracy, 0)} m\n`
-        + `speed ${f(c.speed)} m/s · heading ${f(c.heading, 0)}°\ncompass ${compassRate}/s`;
+        + `speed ${f(c.speed)} m/s · heading ${f(c.heading, 0)}°\ncompass ${compassRate}/s`
+        + (GPS_POLL ? `\nlast: ${source} · new watch ${debugCounts.watch} · poll ${debugCounts.poll} · same ${debugCounts.same}` : '');
 }
 function showHeading(deg) {
     gpsHeading = deg;
@@ -236,6 +244,8 @@ locateButton.addTo(map);
 
 function stopGps() {
     clearTimeout(gpsFirstTimer);
+    clearInterval(gpsPollTimer);
+    gpsPollTimer = null;
     removeEventListener(ORIENTATION_EVENT, onOrientation);
     gpsHeading = null;
     if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
@@ -266,31 +276,51 @@ function toggleGps() {
         stopGps();
         showStatus('The GPS position is not available', true);
     }, GPS_FIRST_FIX_MS);
-    gpsWatch = navigator.geolocation.watchPosition(pos => {
-        const p = [pos.coords.latitude, pos.coords.longitude];
-        if (GPS_DEBUG) debugPosition(pos);
-        gpsMarker.setLatLng(p).addTo(map);
-        gpsCircle.setLatLng(p).setRadius(pos.coords.accuracy).addTo(map);
-        // Without recent compass readings, use the GPS heading. The GPS gives it only while the user moves.
-        // When the user stops, the cone keeps the last direction.
-        const { heading, speed } = pos.coords;
-        if (Date.now() - compassAt > COMPASS_STALE_MS && Number.isFinite(heading) && speed > 0.5) showHeading(heading);
-        else showHeading(gpsHeading);  // the marker element is new after the first addTo
-        // Center only on the first position, so that the user can move the map while the GPS is on.
-        if (!gpsCentered) {
-            gpsCentered = true;
-            clearTimeout(gpsFirstTimer);
-            showStatus('');
-            map.setView(p, Math.max(map.getZoom(), START_ZOOM));
-        }
-    }, err => {
-        // After the first position, a short loss of the GPS signal does not stop the watch.
-        if (err.code !== err.PERMISSION_DENIED && gpsCentered) return;
-        stopGps();
-        showStatus(err.code === err.PERMISSION_DENIED ? 'Access to the GPS position is blocked'
-                                                      : 'The GPS position is not available', true);
-    }, { enableHighAccuracy: true, maximumAge: 0 });  // maximumAge 0: no cached position, always a new one
+    gpsLastKey = '';
+    debugCounts = { watch: 0, poll: 0, same: 0 };
+    const options = { enableHighAccuracy: true, maximumAge: 0 };  // maximumAge 0: no cached position, always a new one
+    gpsWatch = navigator.geolocation.watchPosition(pos => onGpsPosition(pos, 'watch'), onGpsError, options);
+    if (GPS_POLL) gpsPollTimer = setInterval(() => {
+        if (gpsPollBusy) return;  // one request at a time
+        gpsPollBusy = true;
+        navigator.geolocation.getCurrentPosition(pos => { gpsPollBusy = false; onGpsPosition(pos, 'poll'); },
+                                                 () => { gpsPollBusy = false; }, { ...options, timeout: 5000 });
+    }, GPS_POLL_MS);
 }
+
+// source is 'watch' or 'poll'. The page ignores a position equal to the previous one.
+function onGpsPosition(pos, source) {
+    if (gpsWatch === null) return;  // a poll answer after the GPS stopped
+    const p = [pos.coords.latitude, pos.coords.longitude];
+    const key = `${p}|${pos.coords.accuracy}`;
+    if (key === gpsLastKey) { debugCounts.same++; return; }
+    gpsLastKey = key;
+    debugCounts[source]++;
+    if (GPS_DEBUG) debugPosition(pos, source);
+    gpsMarker.setLatLng(p).addTo(map);
+    gpsCircle.setLatLng(p).setRadius(pos.coords.accuracy).addTo(map);
+    // Without recent compass readings, use the GPS heading. The GPS gives it only while the user moves.
+    // When the user stops, the cone keeps the last direction.
+    const { heading, speed } = pos.coords;
+    if (Date.now() - compassAt > COMPASS_STALE_MS && Number.isFinite(heading) && speed > 0.5) showHeading(heading);
+    else showHeading(gpsHeading);  // the marker element is new after the first addTo
+    // Center only on the first position, so that the user can move the map while the GPS is on.
+    if (!gpsCentered) {
+        gpsCentered = true;
+        clearTimeout(gpsFirstTimer);
+        showStatus('');
+        map.setView(p, Math.max(map.getZoom(), START_ZOOM));
+    }
+}
+
+function onGpsError(err) {
+    // After the first position, a short loss of the GPS signal does not stop the watch.
+    if (err.code !== err.PERMISSION_DENIED && gpsCentered) return;
+    stopGps();
+    showStatus(err.code === err.PERMISSION_DENIED ? 'Access to the GPS position is blocked'
+                                                  : 'The GPS position is not available', true);
+}
+
 const homeMarker = L.marker([0, 0], { interactive: false, keyboard: false,
                                      icon: L.divIcon({ className: 'home', html: '🏠', iconSize: [28, 28] }) });
 if (home) homeMarker.setLatLng(home).addTo(map);
